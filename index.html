@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Випуск транспорту — Режим творця</title>
+  <title>Випуск транспорту</title>
   <style>
     * {
       box-sizing: border-box;
@@ -20,12 +20,17 @@
     }
 
     .topbar {
-      display: flex;
+      display: none;
       justify-content: flex-end;
       align-items: center;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: 6px;
       margin-bottom: 6px;
       font-size: 12px;
+    }
+
+    body.is-creator .topbar {
+      display: flex;
     }
 
     .creator-badge {
@@ -132,10 +137,10 @@
       background-color: #f8f9fa;
       padding: 10px 12px;
       margin: 12px 0 16px;
-      max-width: 820px;
+      max-width: 840px;
     }
 
-    .creator-panel.active {
+    body.is-creator .creator-panel.active {
       display: block;
     }
 
@@ -250,7 +255,7 @@
     }
 
     .del-btn {
-      display: inline-block;
+      display: none;
       margin-left: 2px;
       color: #b00000;
       font-weight: bold;
@@ -259,6 +264,10 @@
       line-height: 1;
       padding: 0 2px;
       user-select: none;
+    }
+
+    body.is-creator .del-btn {
+      display: inline-block;
     }
 
     .del-btn:hover {
@@ -276,10 +285,12 @@
 </head>
 <body>
   <div class="topbar">
-    <span class="creator-badge" id="creatorBadge">Творець: активний</span>
-    <button type="button" id="toggleCreatorBtn">Панель додавання</button>
+    <span class="creator-badge">Режим творця</span>
+    <button type="button" id="toggleCreatorBtn">Згорнути / Розгорнути</button>
+    <button type="button" id="copyCodeBtn">Скопіювати код INITIAL_DATA</button>
     <button type="button" id="exportJsonBtn">Експорт JSON</button>
     <button type="button" id="importJsonBtn">Імпорт JSON</button>
+    <button type="button" id="exitCreatorBtn">Вийти з режиму творця</button>
     <input type="file" id="importFileInput" accept=".json,application/json" style="display:none" />
   </div>
 
@@ -328,7 +339,7 @@
     </div>
   </div>
 
-  <!-- Панель творця для ручного додавання -->
+  <!-- Панель творця (видна тільки з ключем ?creator=stas2026) -->
   <div class="creator-panel active" id="creatorPanel">
     <h3>Додавання машин на маршрут вручну (Творець)</h3>
     <div class="creator-grid">
@@ -368,10 +379,11 @@
     <div class="row" style="margin-top: 6px;">
       <button type="button" id="addBulkBtn" class="btn-auto">Додати списком</button>
       <button type="button" id="clearDayBtn" class="btn-auto">Очистити обрану дату</button>
+      <button type="button" id="resetToRepoBtn" class="btn-auto">Скинути до бази GitHub</button>
     </div>
     <div class="status-msg" id="statusMsg"></div>
     <div class="hint">
-      Дані автоматично зберігаються у вашому браузері (localStorage). Щоб зафіксувати зміни на GitHub для інших відвідувачів, натисніть «Експорт JSON» або оновіть стартові дані в коді.
+      Для звичайних відвідувачів сайту ця панель повністю прихована. Щоб оновити дані для всіх на GitHub: додай машини тут → натисни «Скопіювати код INITIAL_DATA» → встав у файл <code>index.html</code> на GitHub.
     </div>
   </div>
 
@@ -379,9 +391,11 @@
   <div id="outputArea"></div>
 
   <script>
-    const STORAGE_KEY = "gh_transport_release_db_v1";
+    const CREATOR_SECRET = "stas2026";
+    const CREATOR_FLAG_KEY = "gh_transport_is_creator_v1";
+    const STORAGE_KEY = "gh_transport_release_db_v2";
 
-    // Стартова база на поточну дату (можна змінювати вручну через інтерфейс або прямо тут)
+    // === ПОЧАТОК INITIAL_DATA (замінюй цей блок при оновленні бази на GitHub) ===
     const INITIAL_DATA = [
       { id: "s1", date: "2026-12-10", type: "Автобус", route: "68", fleet: "1461", shift: "1" },
       { id: "s2", date: "2026-12-10", type: "Автобус", route: "20", fleet: "1287", shift: "1" },
@@ -390,7 +404,28 @@
       { id: "s5", date: "2026-12-10", type: "Тролейбус", route: "1", fleet: "101", shift: "1" },
       { id: "s6", date: "2026-12-10", type: "Тролейбус", route: "1", fleet: "104", shift: "2" }
     ];
+    // === КІНЕЦЬ INITIAL_DATA ===
 
+    function checkCreatorAccess() {
+      const params = new URLSearchParams(window.location.search);
+      const paramVal = params.get("creator");
+
+      if (paramVal === CREATOR_SECRET) {
+        localStorage.setItem(CREATOR_FLAG_KEY, "1");
+        document.body.classList.add("is-creator");
+        return true;
+      }
+
+      if (localStorage.getItem(CREATOR_FLAG_KEY) === "1") {
+        document.body.classList.add("is-creator");
+        return true;
+      }
+
+      document.body.classList.remove("is-creator");
+      return false;
+    }
+
+    const isCreator = checkCreatorAccess();
     let records = loadRecords();
     let currentView = { mode: "date", date: getTodayISO(), lowOnly: false };
 
@@ -409,6 +444,9 @@
     }
 
     function loadRecords() {
+      if (!isCreator) {
+        return INITIAL_DATA.filter((r) => r && r.type !== "Трамвай");
+      }
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return [...INITIAL_DATA];
@@ -421,11 +459,13 @@
     }
 
     function saveRecords() {
+      if (!isCreator) return;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
     }
 
     function setStatus(text, isError = false) {
       const el = document.getElementById("statusMsg");
+      if (!el) return;
       el.textContent = text;
       el.className = isError ? "status-msg error" : "status-msg";
     }
@@ -448,6 +488,8 @@
     }
 
     function addRecord(date, type, route, fleet, shift) {
+      if (!isCreator) return { ok: false, error: "Немає прав доступу." };
+
       const cleanDate = (date || "").trim();
       const cleanType = type === "Тролейбус" ? "Тролейбус" : "Автобус";
       const cleanRoute = String(route || "").trim();
@@ -485,6 +527,7 @@
     }
 
     function deleteRecord(id) {
+      if (!isCreator) return;
       records = records.filter((r) => r.id !== id);
       saveRecords();
       renderCurrentView();
@@ -530,7 +573,7 @@
       `;
 
       if (rows.length === 0) {
-        html += `<div class="empty-box">За обрану дату (${formatDateDMY(isoDate)}) записів поки немає. Додайте машини через панель творця вище.</div>`;
+        html += `<div class="empty-box">За обрану дату (${formatDateDMY(isoDate)}) записів поки немає.</div>`;
         document.getElementById("outputArea").innerHTML = html;
         return;
       }
@@ -550,7 +593,10 @@
       for (const row of rows) {
         const itemsHtml = row.items
           .map((item) => {
-            return `<span class="veh-item"><span class="veh-link" data-lookup-type="${escapeAttr(item.type)}" data-lookup-fleet="${escapeAttr(item.fleet)}">${escapeHtml(item.fleet)}</span><span class="shift-num">/${escapeHtml(item.shift)}</span><span class="del-btn" title="Видалити запис" data-del-id="${escapeAttr(item.id)}">×</span></span>`;
+            const delSpan = isCreator
+              ? `<span class="del-btn" title="Видалити запис" data-del-id="${escapeAttr(item.id)}">×</span>`
+              : "";
+            return `<span class="veh-item"><span class="veh-link" data-lookup-type="${escapeAttr(item.type)}" data-lookup-fleet="${escapeAttr(item.fleet)}">${escapeHtml(item.fleet)}</span><span class="shift-num">/${escapeHtml(item.shift)}</span>${delSpan}</span>`;
           })
           .join(" ");
 
@@ -612,7 +658,12 @@
       for (const d of dates) {
         const list = byDate.get(d);
         const itemsHtml = list
-          .map((item) => `<span class="veh-item"><span class="veh-link" data-lookup-type="${escapeAttr(item.type)}" data-lookup-fleet="${escapeAttr(item.fleet)}">${escapeHtml(item.fleet)}</span><span class="shift-num">/${escapeHtml(item.shift)}</span><span class="del-btn" title="Видалити запис" data-del-id="${escapeAttr(item.id)}">×</span></span>`)
+          .map((item) => {
+            const delSpan = isCreator
+              ? `<span class="del-btn" title="Видалити запис" data-del-id="${escapeAttr(item.id)}">×</span>`
+              : "";
+            return `<span class="veh-item"><span class="veh-link" data-lookup-type="${escapeAttr(item.type)}" data-lookup-fleet="${escapeAttr(item.fleet)}">${escapeHtml(item.fleet)}</span><span class="shift-num">/${escapeHtml(item.shift)}</span>${delSpan}</span>`;
+          })
           .join(" ");
 
         html += `
@@ -649,6 +700,8 @@
         return;
       }
 
+      const actionTh = isCreator ? `<th class="col-count">Дія</th>` : "";
+
       html += `
         <table class="release-table">
           <thead>
@@ -656,19 +709,22 @@
               <th style="width: 110px;">Дата</th>
               <th class="col-route">Маршрут</th>
               <th class="col-count">Випуск</th>
-              <th class="col-count">Дія</th>
+              ${actionTh}
             </tr>
           </thead>
           <tbody>
       `;
 
       for (const item of matched) {
+        const actionTd = isCreator
+          ? `<td class="col-count"><span class="del-btn" data-del-id="${escapeAttr(item.id)}">× видалити</span></td>`
+          : "";
         html += `
           <tr>
             <td>${formatDateDMY(item.date)}</td>
             <td class="col-route">${escapeHtml(formatRouteLabel(item.type, item.route))}</td>
             <td class="col-count">${escapeHtml(item.shift)}</td>
-            <td class="col-count"><span class="del-btn" data-del-id="${escapeAttr(item.id)}">× видалити</span></td>
+            ${actionTd}
           </tr>
         `;
       }
@@ -689,14 +745,16 @@
     }
 
     function bindTableActions() {
-      document.querySelectorAll("[data-del-id]").forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const id = btn.getAttribute("data-del-id");
-          deleteRecord(id);
-          setStatus("Запис видалено.");
+      if (isCreator) {
+        document.querySelectorAll("[data-del-id]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const id = btn.getAttribute("data-del-id");
+            deleteRecord(id);
+            setStatus("Запис видалено.");
+          });
         });
-      });
+      }
 
       document.querySelectorAll("[data-lookup-fleet]").forEach((el) => {
         el.addEventListener("click", () => {
@@ -724,9 +782,11 @@
     // Ініціалізація дат
     const today = getTodayISO();
     document.getElementById("dateInput").value = today;
-    document.getElementById("addDateInput").value = today;
+    if (document.getElementById("addDateInput")) {
+      document.getElementById("addDateInput").value = today;
+    }
 
-    // Кнопки пошуку і перегляду
+    // Кнопки перегляду (доступні всім)
     document.getElementById("showByDateBtn").addEventListener("click", () => {
       const d = document.getElementById("dateInput").value || today;
       const lowOnly = document.getElementById("lowAppearancesCheckbox").checked;
@@ -742,143 +802,161 @@
     document.getElementById("showByRouteBtn").addEventListener("click", () => {
       const type = document.getElementById("routeTypeSelect").value;
       const routeVal = document.getElementById("routeQueryInput").value.trim();
-      if (!routeVal) {
-        setStatus("Введіть номер маршруту для пошуку.", true);
-        return;
-      }
+      if (!routeVal) return;
       renderByRoute(type, routeVal);
     });
 
     document.getElementById("showByVehBtn").addEventListener("click", () => {
       const type = document.getElementById("vehTypeSelect").value;
       const fleetVal = document.getElementById("vehQueryInput").value.trim();
-      if (!fleetVal) {
-        setStatus("Введіть бортовий номер для пошуку.", true);
-        return;
-      }
+      if (!fleetVal) return;
       renderByVehicle(type, fleetVal);
     });
 
-    // Панель творця
-    document.getElementById("toggleCreatorBtn").addEventListener("click", () => {
-      document.getElementById("creatorPanel").classList.toggle("active");
-    });
+    // Обробники панелі творця (працюють тільки якщо isCreator === true)
+    if (isCreator) {
+      document.getElementById("toggleCreatorBtn").addEventListener("click", () => {
+        document.getElementById("creatorPanel").classList.toggle("active");
+      });
 
-    document.getElementById("addSingleBtn").addEventListener("click", () => {
-      const dateVal = document.getElementById("addDateInput").value;
-      const typeVal = document.getElementById("addTypeSelect").value;
-      const routeVal = document.getElementById("addRouteInput").value;
-      const fleetVal = document.getElementById("addFleetInput").value;
-      const shiftVal = document.getElementById("addShiftInput").value;
+      document.getElementById("exitCreatorBtn").addEventListener("click", () => {
+        localStorage.removeItem(CREATOR_FLAG_KEY);
+        const cleanUrl = window.location.origin + window.location.pathname;
+        window.location.href = cleanUrl;
+      });
 
-      const res = addRecord(dateVal, typeVal, routeVal, fleetVal, shiftVal);
-      if (!res.ok) {
-        setStatus(res.error, true);
-        return;
-      }
+      document.getElementById("addSingleBtn").addEventListener("click", () => {
+        const dateVal = document.getElementById("addDateInput").value;
+        const typeVal = document.getElementById("addTypeSelect").value;
+        const routeVal = document.getElementById("addRouteInput").value;
+        const fleetVal = document.getElementById("addFleetInput").value;
+        const shiftVal = document.getElementById("addShiftInput").value;
 
-      document.getElementById("addFleetInput").value = "";
-      document.getElementById("dateInput").value = dateVal;
-      renderByDate(dateVal, document.getElementById("lowAppearancesCheckbox").checked);
-      setStatus(res.updated ? "Випуск машини оновлено." : "Машину додано до випуску.");
-    });
-
-    document.getElementById("addBulkBtn").addEventListener("click", () => {
-      const dateVal = document.getElementById("addDateInput").value;
-      const typeVal = document.getElementById("addTypeSelect").value;
-      const rawText = document.getElementById("bulkInput").value;
-
-      if (!dateVal || !rawText.trim()) {
-        setStatus("Оберіть дату та введіть список машин.", true);
-        return;
-      }
-
-      let addedCount = 0;
-      const lines = rawText.split(/\r?\n/);
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-
-        let route = "";
-        let pairsPart = trimmed;
-
-        if (trimmed.includes(":")) {
-          const parts = trimmed.split(":");
-          route = parts[0].trim();
-          pairsPart = parts.slice(1).join(":").trim();
-        } else {
-          route = document.getElementById("addRouteInput").value.trim();
+        const res = addRecord(dateVal, typeVal, routeVal, fleetVal, shiftVal);
+        if (!res.ok) {
+          setStatus(res.error, true);
+          return;
         }
 
-        if (!route) continue;
+        document.getElementById("addFleetInput").value = "";
+        document.getElementById("dateInput").value = dateVal;
+        renderByDate(dateVal, document.getElementById("lowAppearancesCheckbox").checked);
+        setStatus(res.updated ? "Випуск машини оновлено." : "Машину додано до випуску.");
+      });
 
-        const tokens = pairsPart.split(/[\s,;]+/).filter(Boolean);
-        for (const tok of tokens) {
-          const [fleet, shift] = tok.split("/");
-          if (fleet) {
-            const r = addRecord(dateVal, typeVal, route, fleet, shift || "1");
-            if (r.ok) addedCount++;
+      document.getElementById("addBulkBtn").addEventListener("click", () => {
+        const dateVal = document.getElementById("addDateInput").value;
+        const typeVal = document.getElementById("addTypeSelect").value;
+        const rawText = document.getElementById("bulkInput").value;
+
+        if (!dateVal || !rawText.trim()) {
+          setStatus("Оберіть дату та введіть список машин.", true);
+          return;
+        }
+
+        let addedCount = 0;
+        const lines = rawText.split(/\r?\n/);
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+
+          let route = "";
+          let pairsPart = trimmed;
+
+          if (trimmed.includes(":")) {
+            const parts = trimmed.split(":");
+            route = parts[0].trim();
+            pairsPart = parts.slice(1).join(":").trim();
+          } else {
+            route = document.getElementById("addRouteInput").value.trim();
+          }
+
+          if (!route) continue;
+
+          const tokens = pairsPart.split(/[\s,;]+/).filter(Boolean);
+          for (const tok of tokens) {
+            const [fleet, shift] = tok.split("/");
+            if (fleet) {
+              const r = addRecord(dateVal, typeVal, route, fleet, shift || "1");
+              if (r.ok) addedCount++;
+            }
           }
         }
-      }
 
-      if (addedCount === 0) {
-        setStatus("Не вдалося розпізнати записи. Приклад: 68: 1461/1, 1468/2", true);
-        return;
-      }
-
-      document.getElementById("bulkInput").value = "";
-      document.getElementById("dateInput").value = dateVal;
-      renderByDate(dateVal, document.getElementById("lowAppearancesCheckbox").checked);
-      setStatus(`Оброблено записів: ${addedCount}.`);
-    });
-
-    document.getElementById("clearDayBtn").addEventListener("click", () => {
-      const dateVal = document.getElementById("addDateInput").value;
-      if (!dateVal) return;
-      records = records.filter((r) => r.date !== dateVal);
-      saveRecords();
-      document.getElementById("dateInput").value = dateVal;
-      renderByDate(dateVal, document.getElementById("lowAppearancesCheckbox").checked);
-      setStatus(`Усі записи за ${formatDateDMY(dateVal)} видалено.`);
-    });
-
-    // Експорт та імпорт JSON
-    document.getElementById("exportJsonBtn").addEventListener("click", () => {
-      const blob = new Blob([JSON.stringify(records, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `transport-release-${getTodayISO()}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setStatus("Базу експортовано у JSON-файл.");
-    });
-
-    document.getElementById("importJsonBtn").addEventListener("click", () => {
-      document.getElementById("importFileInput").click();
-    });
-
-    document.getElementById("importFileInput").addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(reader.result);
-          if (!Array.isArray(parsed)) throw new Error("Формат не є масивом");
-          records = parsed.filter((r) => r && r.type !== "Трамвай");
-          saveRecords();
-          renderCurrentView();
-          setStatus(`Імпортовано записів: ${records.length}.`);
-        } catch (err) {
-          setStatus("Помилка імпорту JSON-файлу.", true);
+        if (addedCount === 0) {
+          setStatus("Не вдалося розпізнати записи. Приклад: 68: 1461/1, 1468/2", true);
+          return;
         }
-      };
-      reader.readAsText(file);
-      e.target.value = "";
-    });
+
+        document.getElementById("bulkInput").value = "";
+        document.getElementById("dateInput").value = dateVal;
+        renderByDate(dateVal, document.getElementById("lowAppearancesCheckbox").checked);
+        setStatus(`Оброблено записів: ${addedCount}.`);
+      });
+
+      document.getElementById("clearDayBtn").addEventListener("click", () => {
+        const dateVal = document.getElementById("addDateInput").value;
+        if (!dateVal) return;
+        records = records.filter((r) => r.date !== dateVal);
+        saveRecords();
+        document.getElementById("dateInput").value = dateVal;
+        renderByDate(dateVal, document.getElementById("lowAppearancesCheckbox").checked);
+        setStatus(`Усі записи за ${formatDateDMY(dateVal)} видалено.`);
+      });
+
+      document.getElementById("resetToRepoBtn").addEventListener("click", () => {
+        localStorage.removeItem(STORAGE_KEY);
+        records = [...INITIAL_DATA];
+        renderCurrentView();
+        setStatus("Локальну базу скинуто до даних із файлу GitHub.");
+      });
+
+      document.getElementById("copyCodeBtn").addEventListener("click", async () => {
+        const snippet = `const INITIAL_DATA = ${JSON.stringify(records, null, 2)};`;
+        try {
+          await navigator.clipboard.writeText(snippet);
+          setStatus("Код INITIAL_DATA скопійовано в буфер обміну! Встав його в index.html на GitHub.");
+        } catch (err) {
+          setStatus("Не вдалося скопіювати автоматично — скористайся «Експорт JSON».", true);
+        }
+      });
+
+      document.getElementById("exportJsonBtn").addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify(records, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `transport-release-${getTodayISO()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setStatus("Базу експортовано у JSON-файл.");
+      });
+
+      document.getElementById("importJsonBtn").addEventListener("click", () => {
+        document.getElementById("importFileInput").click();
+      });
+
+      document.getElementById("importFileInput").addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            if (!Array.isArray(parsed)) throw new Error("Формат не є масивом");
+            records = parsed.filter((r) => r && r.type !== "Трамвай");
+            saveRecords();
+            renderCurrentView();
+            setStatus(`Імпортовано записів: ${records.length}.`);
+          } catch (err) {
+            setStatus("Помилка імпорту JSON-файлу.", true);
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = "";
+      });
+    }
 
     // Перший рендер
     renderByDate(today, false);
